@@ -1,32 +1,28 @@
 
 import cv2
-import tempfile
 import os
+import tempfile
 import numpy as np
-
-from io import BytesIO
 from PIL import Image
 
 
-def extract_video_frames(
-    video_bytes: bytes,
-    max_frames: int = 8
-):
+def extract_video_frames(video_bytes, filename, max_frames=8):
     """
-    Extract representative frames from a video.
+    Extract representative frames from an uploaded class recording.
+    Returns video metadata and sampled frames.
+    """
 
-    Returns:
-        metadata: video properties
-        frames: timestamped PIL images
-    """
+    extension = os.path.splitext(filename)[1].lower()
+
+    if extension not in [".mp4", ".mov", ".avi", ".mkv", ".webm"]:
+        raise ValueError("Unsupported video format.")
 
     temp_path = None
-    cap = None
 
     try:
         with tempfile.NamedTemporaryFile(
-            suffix=".mp4",
-            delete=False
+            delete=False,
+            suffix=extension
         ) as temp_file:
             temp_file.write(video_bytes)
             temp_path = temp_file.name
@@ -35,27 +31,43 @@ def extract_video_frames(
 
         if not cap.isOpened():
             raise ValueError(
-                "Unable to open the uploaded video."
+                "Could not open this video. Please try another recording."
             )
 
         fps = cap.get(cv2.CAP_PROP_FPS)
-        total_frames = int(
-            cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+        if fps <= 0 or total_frames <= 0:
+            raise ValueError("Unable to read video information.")
+
+        duration = total_frames / fps
+
+        sample_count = min(max_frames, total_frames)
+        frame_positions = np.linspace(
+            0, total_frames - 1, sample_count, dtype=int
         )
 
-        width = int(
-            cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-        )
+        extracted_frames = []
 
-        height = int(
-            cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        )
+        for position in frame_positions:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(position))
+            success, frame = cap.read()
 
-        duration = (
-            total_frames / fps
-            if fps and fps > 0
-            else 0
-        )
+            if success:
+                timestamp = position / fps
+                frame_rgb = cv2.cvtColor(
+                    frame, cv2.COLOR_BGR2RGB
+                )
+                image = Image.fromarray(frame_rgb)
+
+                extracted_frames.append({
+                    "timestamp": round(timestamp, 2),
+                    "image": image
+                })
+
+        cap.release()
 
         metadata = {
             "duration_seconds": round(duration, 2),
@@ -65,61 +77,8 @@ def extract_video_frames(
             "total_frames": total_frames
         }
 
-        if total_frames <= 0 or duration <= 0:
-            raise ValueError(
-                "Video has no readable frames."
-            )
-
-        sample_count = min(max_frames, total_frames)
-
-        frame_indices = np.linspace(
-            0,
-            total_frames - 1,
-            sample_count,
-            dtype=int
-        )
-
-        frames = []
-
-        for frame_index in frame_indices:
-            cap.set(
-                cv2.CAP_PROP_POS_FRAMES,
-                int(frame_index)
-            )
-
-            success, frame = cap.read()
-
-            if not success:
-                continue
-
-            timestamp = (
-                frame_index / fps
-                if fps > 0
-                else 0
-            )
-
-            frame_rgb = cv2.cvtColor(
-                frame,
-                cv2.COLOR_BGR2RGB
-            )
-
-            image = Image.fromarray(frame_rgb)
-
-            frames.append({
-                "timestamp": round(timestamp, 2),
-                "image": image
-            })
-
-        if not frames:
-            raise ValueError(
-                "Could not extract video frames."
-            )
-
-        return metadata, frames
+        return metadata, extracted_frames
 
     finally:
-        if cap is not None:
-            cap.release()
-
         if temp_path and os.path.exists(temp_path):
             os.remove(temp_path)

@@ -1,19 +1,24 @@
-
-# Python virtual environment
 venv/
-
-# Private class recordings
-dataset/
-
-# Generated reports
-reports/
-
-# API credentials
-.env
-
-# Python cache
 __pycache__/
 *.pyc
+.env
+.env.*
+!.env.example
 
-# Temporary files
-*.tmp
+.streamlit/secrets.toml
+
+dataset/
+recordings/
+uploads/
+reports/
+transcripts/
+
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.srt
+*.vtt
